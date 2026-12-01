@@ -1,0 +1,2 @@
+HiddenServiceDir /Users/ferdinandocamboni/PycharmProjects/NetworkSecurity/Lab_1/onion_service
+HiddenServicePort 80 127.0.0.1:8080
