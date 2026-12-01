@@ -1,108 +1,93 @@
-import socket
-import threading
+import socket, threading
 
-HOST = '0.0.0.0'
+HOST = "0.0.0.0"
 PORT = 9001
-kv_store = {}
-kv_lock = threading.Lock()
+BUFFER_SIZE = 1024
 
-def gestisci_client(conn, addr):
-    print(f"Connessione ricevuta da: {addr}")
-    buffer = ""
+kv_store: dict[str, str] = {}#dictionary used like database for key-value storage
+kv_lock = threading.Lock()#mutual exclusion lock used to guarantee that only one thread at time can operate on the dictionary
 
-    with conn:
+def process_command(line: str) -> str:
+    """
+    Parse and execute a single protocol command.
+    Returns the response string (without trailing newline).
+    """
+    if line == "PING":
+        return "PONG"#if the method receive in input the string  "PIGN" it returns exacly the string "PONG"
+
+    if line.startswith("ECHO "):#checks if the input string starts with "ECHO"
+        _, text = line.split(" ", 1)#split the input string to obtain the text
+        return text
+
+    if line.startswith("SET "):#checks if the input string starts with "SET"
+        parts = line.split(" ", 2)#split the input string to obtain the key-value couple
+        if len(parts) < 3 or not parts[1] or not parts[2]:#checks if all three parts are presents
+            return "ERR"
+        key, value = parts[1], parts[2]
+        with kv_lock:#obtains the lock to operate on the dictionary
+            kv_store[key] = value#writes on the dictionary
+        return "OK"
+
+    if line.startswith("GET "):#checks if the input string starts with "GET"
+        parts = line.split(" ", 1)#split the input string to obtain the key
+        if len(parts) < 2 or not parts[1] or " " in parts[1]:#checks if key is present and if it is non-empty and without spaces
+            return "ERR"
+        key = parts[1]
+        with kv_lock:#obtains the lock to operate on the dictionary
+            value = kv_store.get(key)#search the key in memory
+        return value if value is not None else "NOT_FOUND"
+
+    return "ERR"
+
+def handle_client(conn: socket.socket, addr: tuple[str, int]) -> None:
+    """Handle a single client connection, managing TCP framing and responses."""
+    print(f"[+] Connection established from {addr}")
+    buffer = ""#for all clients is created a buffer
+
+    with conn:#through using the context manager it can close a connection automatically at the blok end
         while True:
-            raw_data = conn.recv(1024)
-
-            # Se raw_data è vuoto, il client ha chiuso la connessione
-            if not raw_data:
-                print(f"Connessione chiusa da: {addr}")
+            try:
+                raw_data = conn.recv(BUFFER_SIZE)
+            except ConnectionResetError:
+                print(f"[-] Connection reset by {addr}")
                 break
 
-            # Aggiungiamo i byte ricevuti al buffer del client
-            buffer += raw_data.decode('utf-8', errors='ignore')
+            if not raw_data:#in TCP receive 0 byte means that connection is closed form the client
+                print(f"[-] Connection closed by {addr}")
+                break
 
-            # FRAMING: Processa tutti i comandi completati da un newline (\n)
+            buffer += raw_data.decode("utf-8", errors="ignore")#decode inputs bytes and add it in the buffer
+
             while "\n" in buffer:
-                # Separa la prima riga dal resto del buffer
-                line, buffer = buffer.split("\n", 1)
+                line, buffer = buffer.split("\n", 1)#takes the first complete line from the buffer
+                clean_line = line.strip("\r")
 
-                # Rimuove eventuali ritorni a capo Windows (\r)
-                data = line.strip('\r')
-
-                if not data:
+                if not clean_line:#ignore empty lines
                     continue
 
-                # 1. PING
-                if data.upper() == "PING":
-                    conn.sendall(b"PONG\n")
-                    print(f"[{addr}] Ricevuto: PING -> Risposto: PONG")
+                response = process_command(clean_line)
+                conn.sendall(f"{response}\n".encode("utf-8"))#sell the response complete
+                print(f"[{addr}] {clean_line} -> {response}")
 
-                # 2. ECHO
-                elif data.upper().startswith("ECHO "):
-                    parti = data.split(' ', 1)
-                    testo = parti[1]
-                    conn.sendall(f"{testo}\n".encode('utf-8'))
-                    print(f"[{addr}] Ricevuto: ECHO -> Risposto: {testo}")
-
-                # 3. SET <key> <value>
-                elif data.upper().startswith("SET ") or data.upper() == "SET":
-                    parti = data.split(' ', 2)
-                    if len(parti) < 3:
-                        conn.sendall(b"ERR\n")
-                        print(f"[{addr}] Ricevuto: SET non valido -> Risposto: ERR")
-                    else:
-                        chiave = parti[1]
-                        valore = parti[2]
-                        # Accesso in scrittura protetto da Lock
-                        with kv_lock:
-                            kv_store[chiave] = valore
-                        conn.sendall(b"OK\n")
-                        print(f"[{addr}] Ricevuto: SET {chiave} -> Risposto: OK")
-
-                # 4. GET <key>
-                elif data.upper().startswith("GET ") or data.upper() == "GET":
-                    parti = data.split(' ', 1)
-                    if len(parti) < 2:
-                        conn.sendall(b"ERR\n")
-                        print(f"[{addr}] Ricevuto: GET non valido -> Risposto: ERR")
-                    else:
-                        chiave = parti[1]
-                        # Accesso in lettura protetto da Lock
-                        with kv_lock:
-                            valore = kv_store.get(chiave)
-
-                        if valore is not None:
-                            conn.sendall(f"{valore}\n".encode('utf-8'))
-                            print(f"[{addr}] Ricevuto: GET {chiave} -> Risposto: {valore}")
-                        else:
-                            conn.sendall(b"NOT_FOUND\n")
-                            print(f"[{addr}] Ricevuto: GET {chiave} -> Risposto: NOT_FOUND")
-
-                # Comando sconosciuto
-                else:
-                    conn.sendall(b"ERR\n")
-                    print(f"[{addr}] Ricevuto comando non valido ({data}) -> Risposto: ERR")
-
-def avvia_server():
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
+def start_server() -> None:
+    """Initialize and run the multithreaded TCP server."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:#create the TCP IPv4 socket
         server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server_socket.bind((HOST, PORT))
-        server_socket.listen()
-        print(f"Server in ascolto su {HOST}:{PORT}...")
+        server_socket.bind((HOST, PORT))#combine the socket with dedicated address and port
+        server_socket.listen()#makes the socket ready for new connections
+        print(f"[*] Server listening on {HOST}:{PORT}...")
 
         while True:
-            conn, addr = server_socket.accept()
-            # CONCORRENZA: Crea un nuovo thread per ogni client connesso
+            conn, addr = server_socket.accept()#it waits a connection from a client
             client_thread = threading.Thread(
-                target=gestisci_client,
+                target=handle_client,
                 args=(conn, addr),
-                daemon=True
+                daemon=True,
             )
             client_thread.start()
 
 if __name__ == "__main__":
     try:
-        avvia_server()
+        start_server()
     except KeyboardInterrupt:
-        print("\nChiusura del server in corso...")
+        print("\n[*] Server shutting down...")
