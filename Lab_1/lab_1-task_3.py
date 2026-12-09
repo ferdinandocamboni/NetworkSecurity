@@ -14,7 +14,7 @@ class HTTPSHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):#it handles all HTTP requests from the server on port 8443
+    def do_GET(self):#handles all HTTP GET requests on port 8443
         if self.path == '/':
             self.send_response(200)
             self.end_headers()
@@ -40,15 +40,15 @@ class HTTPSHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path != '/login':
-            self.send_json(404, {"error": "Not Found"})
+            self.send_json(404, {"error": "Not Found"})#discard all paths that are not '/login'
             return
 
-        length = int(self.headers.get("Content-Length", 0))
+        length = int(self.headers.get("Content-Length", 0))#read the body length
         body = self.rfile.read(length)
 
         try:
             data = json.loads(body)
-            if not isinstance(data, dict):
+            if not isinstance(data, dict):#checks is the deserialized object is a dictionary
                 self.send_json(400, {"error": "Invalid JSON"})
                 return
         except json.JSONDecodeError:
@@ -62,16 +62,13 @@ class HTTPSHandler(BaseHTTPRequestHandler):
             self.send_json(401, {"error": "Unauthorized"})
             return
 
-        token = secrets.token_urlsafe(32)
+        token = secrets.token_urlsafe(32)#generate a random web-safe 32 byte token
         sessions[token] = user
-        response = json.dumps({"user": user}).encode("utf-8")
+        response = json.dumps({"user": user}).encode("utf-8")#create the response adding the session cookie and the other headers
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(response)))
-        self.send_header(
-            "Set-Cookie",
-            f"session={token}; Path=/; Secure; HttpOnly; SameSite=Strict"
-        )
+        self.send_header("Set-Cookie", f"session={token}; Path=/; Secure; HttpOnly; SameSite=Strict")
         self.end_headers()
         self.wfile.write(response)
 
@@ -84,13 +81,11 @@ class MTLSHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'404 Not Found\n')
             return
 
-        # Get the client certificate
-        cert = self.connection.getpeercert()
+        cert = self.connection.getpeercert()#get the client certificate
 
-        # Extract the Common Name (CN)
-        common_name = None
+        common_name = None#extract the Common Name
 
-        for rdn in cert.get('subject', ()):
+        for rdn in cert.get('subject', ()):#double for cycle because 'subject' have a nested tuples structure
             for key, value in rdn:
                 if key == 'commonName':
                     common_name = value
@@ -101,8 +96,7 @@ class MTLSHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'Client certificate has no CN\n')
             return
 
-        # Return the client certificate CN
-        body = common_name.encode('utf-8')
+        body = common_name.encode('utf-8')#return the client certificate CN
 
         self.send_response(200)
         self.send_header('Content-Type', 'text/plain')
@@ -110,57 +104,30 @@ class MTLSHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-server = HTTPServer(('0.0.0.0', 8443), HTTPSHandler)
+server = HTTPServer(('0.0.0.0', 8443), HTTPSHandler)#create the HTTP server
 
-context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)#create TLS context
 
-context.load_cert_chain(
-    certfile='certs/server.crt',
-    keyfile='certs/server.key'
-)
+context.load_cert_chain(certfile='certs/server.crt', keyfile='certs/server.key')#loads the server's certificate and key
 
-server.socket = context.wrap_socket(
-    server.socket,
-    server_side=True
-)
+server.socket = context.wrap_socket(server.socket, server_side=True)
 
 print("HTTPS server listening on port 8443")
 
-# Create the mTLS server
-server_8444 = HTTPServer(
-    ('0.0.0.0', 8444),
-    MTLSHandler
-)
+server_8444 = HTTPServer(('0.0.0.0', 8444), MTLSHandler)#create the mTLS server
 
-# Create TLS context for client authentication
-context_8444 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context_8444 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)#create TLS context for client authentication
 
-# Load the server certificate
-context_8444.load_cert_chain(
-    certfile='certs/server.crt',
-    keyfile='certs/server.key'
-)
+context_8444.load_cert_chain(certfile='certs/server.crt', keyfile='certs/server.key')#load the server certificate
 
-# Load the CA that can authenticate clients
-context_8444.load_verify_locations(
-    cafile='certs/ca.crt'
-)
+context_8444.load_verify_locations(cafile='certs/ca.crt')#load the CA that can authenticate clients
 
-# Require a valid client certificate
-context_8444.verify_mode = ssl.CERT_REQUIRED
+context_8444.verify_mode = ssl.CERT_REQUIRED#require a valid client certificate
 
-# Enable TLS on port 8444
-server_8444.socket = context_8444.wrap_socket(
-    server_8444.socket,
-    server_side=True
-)
+server_8444.socket = context_8444.wrap_socket(server_8444.socket, server_side=True)#enable TLS on port 8444
+
 print("mTLS server listening on port 8444")
 
-# Start HTTPS server on port 8443 in a separate thread
-threading.Thread(
-    target=server.serve_forever,
-    daemon=True
-).start()
+threading.Thread(target=server.serve_forever, daemon=True).start()#start HTTPS server on port 8443 in a separate secondary thread
 
-# Start mTLS server on port 8444
-server_8444.serve_forever()
+server_8444.serve_forever()#start the mTLS server on port 8444 in a primary thread

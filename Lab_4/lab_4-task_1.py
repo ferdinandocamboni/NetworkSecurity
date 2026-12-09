@@ -24,7 +24,6 @@ def extract_log(pcap_path: str) -> str:
         if pkt[ATT_Hdr].opcode != ATT_OP_NOTIFY:
             continue
 
-        # Payload dopo l'opcode ATT: handle (2B LE) | seq (2B LE) | text
         raw_payload = bytes(pkt[ATT_Hdr].payload)
         if len(raw_payload) < 4:
             continue
@@ -45,7 +44,6 @@ def extract_log(pcap_path: str) -> str:
     if not chunks:
         raise ValueError("Nessun frammento trovato: controlla PCAP_PATH, TARGET_AA o TARGET_HANDLE.")
 
-    # Verifica che non ci siano buchi nella sequenza
     ordered_seqs = sorted(chunks.keys())
     expected_seqs = list(range(ordered_seqs[0], ordered_seqs[-1] + 1))
     missing = set(expected_seqs) - set(ordered_seqs)
