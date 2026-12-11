@@ -1,7 +1,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
-last_token = ""
+last_token = ""#global variable that store the last token received from endpoint POST /claim
 
 
 class OnionHandler(BaseHTTPRequestHandler):
@@ -39,8 +39,7 @@ class OnionHandler(BaseHTTPRequestHandler):
         last_token = body.decode("utf-8")
         self.send_text(200, "Claim received")
 
-
-def run_server(address, port):
+def run_server(address, port):#it creates a dedicated thread for any input request
     server = ThreadingHTTPServer(
         (address, port),
         OnionHandler

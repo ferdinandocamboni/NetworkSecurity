@@ -3,7 +3,6 @@ import asyncio
 from hypercorn.config import Config
 from hypercorn.asyncio import serve
 
-
 async def app(scope, receive, send):
     if scope['type'] != 'http':
         return
@@ -58,12 +57,11 @@ async def app(scope, receive, send):
         })
         await send({'type': 'http.response.body', 'body': b''})
 
-
 if __name__ == '__main__':
     config = Config()
-    config.bind = ["0.0.0.0:4433"]
-    config.quic_bind = ["0.0.0.0:4433"]
+    config.bind = ["0.0.0.0:4433"]#open a TCP socket on all interfaces on port 4433
+    config.quic_bind = ["0.0.0.0:4433"]#open a UDP socket on all interfaces on port 4433
     config.certfile = "certs/server.crt"
     config.keyfile = "certs/server.key"
-    config.alpn_protocols = ["h2", "http/1.1"]
-    asyncio.run(serve(app, config))
+    config.alpn_protocols = ["h2", "http/1.1"]#application layer protocol negotiation
+    asyncio.run(serve(app, config))#starts the loop event

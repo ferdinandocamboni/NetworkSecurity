@@ -1,6 +1,5 @@
 # NetworkSecurity
 Network Security Labs 
-Lab 1 16-10-1016
 flag lab_1-task_1 : netsec{0n3_l1n3_4t_4_t1m3_06fb3035}
 flag lab_1-task_2 : netsec{1m_4_t34p0t_418_d22719b3}
 flag lab_1-task_3 : netsec{mTLS_wh0_4r3_y0u_b5bfdb4a}
